@@ -1,2 +1,8 @@
 # This allows generated code to be indexed correctly
 *.php linguist-generated=false
+# Composer installs only the library.
+/.github export-ignore
+/docs export-ignore
+/examples export-ignore
+/.sdk.json export-ignore
+/phpstan.neon export-ignore
