@@ -1,0 +1,64 @@
+name: Publish
+
+# When the version in .sdk.json is new, publishes it by creating the GitHub release:
+# Packagist reads the version from its tag.
+
+on:
+  push:
+    branches: [main]
+    paths: [.sdk.json]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(jq --raw-output .version .sdk.json)
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "$version is already released." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          composer install --quiet --no-interaction
+          php examples/codecs.php
+
+  release:
+    name: Create the GitHub release
+    needs: [build]
+    if: needs.build.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          awk -v title="## $VERSION" '/^## /{ on = ($0 == title); next } on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
